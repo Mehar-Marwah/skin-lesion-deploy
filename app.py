@@ -45,7 +45,9 @@ def get_results(model, image_batch):
     scores = model(image_batch, training=False).numpy()[0]
 
     if len(scores) != len(CLASS_CODES):
-        raise ValueError("The model output does not match the seven trained categories.")
+        raise ValueError(
+            "The model output does not match the seven trained categories."
+        )
 
     order = np.argsort(scores)[::-1]
     return [
@@ -68,8 +70,14 @@ st.markdown(
     """
     <style>
     .stApp {
-        background: linear-gradient(135deg, #edf7ff 0%, #f8fbff 58%, #fffdf7 100%);
+        background: linear-gradient(
+            135deg,
+            #edf7ff 0%,
+            #f8fbff 58%,
+            #fffdf7 100%
+        );
     }
+
     .hero {
         background: linear-gradient(115deg, #d9efff 0%, #ffffff 72%);
         border: 1px solid #c7e3f3;
@@ -78,6 +86,7 @@ st.markdown(
         margin: 10px 0 24px 0;
         box-shadow: 0 12px 32px rgba(31, 83, 116, 0.10);
     }
+
     .eyebrow {
         color: #a77a17;
         font-size: 0.82rem;
@@ -85,17 +94,20 @@ st.markdown(
         letter-spacing: 0.12em;
         text-transform: uppercase;
     }
+
     .hero h1 {
         color: #173b59;
         font-size: 2.55rem;
         margin: 10px 0 8px 0;
     }
+
     .hero p {
         color: #49677d;
         font-size: 1.08rem;
         margin: 0;
         max-width: 760px;
     }
+
     .gold-rule {
         height: 5px;
         width: 84px;
@@ -103,6 +115,7 @@ st.markdown(
         border-radius: 8px;
         margin: 16px 0;
     }
+
     div[data-testid="stMetric"] {
         background: #ffffff;
         border: 1px solid #d9eaf4;
@@ -111,12 +124,14 @@ st.markdown(
         padding: 18px;
         box-shadow: 0 7px 20px rgba(31, 83, 116, 0.06);
     }
+
     div[data-testid="stFileUploader"] {
         background: #ffffff;
         border: 1px dashed #9bc9e3;
         border-radius: 16px;
         padding: 12px;
     }
+
     div.stButton > button {
         background: #d6a83b;
         color: #17334a;
@@ -126,11 +141,13 @@ st.markdown(
         font-weight: 750;
         padding: 0.65rem 1.25rem;
     }
+
     div.stButton > button:hover {
         background: #bd8e24;
         color: #ffffff;
         border: 0;
     }
+
     .muted {
         color: #587184;
         font-size: 0.92rem;
@@ -212,6 +229,7 @@ with upload_column:
 with preview_column:
     with st.container(border=True):
         st.markdown("### Image preview")
+
         if uploaded_file:
             image_bytes = uploaded_file.getvalue()
 
@@ -243,11 +261,15 @@ if uploaded_file and run_button:
 
         st.markdown("---")
         st.markdown("## Model results")
-        st.caption("The scores show each model's output for the listed categories.")
+        st.caption(
+            "The scores show each model's output for the listed categories."
+        )
 
         result_columns = st.columns(len(selected_models), gap="large")
 
-        for column, (model_name, model_path) in zip(result_columns, selected_models):
+        for column, (model_name, model_path) in zip(
+            result_columns, selected_models
+        ):
             if not model_path.is_file():
                 column.error(
                     f"Missing {model_path.name}. Check the GitHub `models` folder."
@@ -269,8 +291,13 @@ if uploaded_file and run_button:
 
                     st.markdown("#### Top three outputs")
                     for result in results[:3]:
-                        st.write(f"**{result['name']}** · {result['score']:.1%}")
+                        st.write(
+                            f"**{result['name']}** · {result['score']:.1%}"
+                        )
                         st.progress(result["score"])
+
+    except Exception as error:
+        st.error(f"Could not process the image: {error}")
 
 st.markdown("---")
 st.caption(
