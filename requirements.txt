@@ -1,6 +1,6 @@
 streamlit
-tensorflow==2.16.2
-numpy<2
+tensorflow==2.22.1
+numpy
 pandas
 Pillow
 h5py
