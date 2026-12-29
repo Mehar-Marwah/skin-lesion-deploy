@@ -1,306 +1,209 @@
-from io import BytesIO
-from pathlib import Path
+import os
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
 
-import numpy as np
+from pathlib import Path
+import io
+
 import streamlit as st
+import numpy as np
+import pandas as pd
 from PIL import Image, ImageOps
 
+st.set_page_config(
+    page_title="Skin Lesion Classification",
+    page_icon="🔬",
+    layout="wide"
+)
 
-APP_FOLDER = Path(__file__).resolve().parent
-MODEL_FOLDER = APP_FOLDER / "models"
+st.title("Skin Lesion Classification")
+st.caption("MobileNetV2 | HAM10000 | Educational Project")
 
-MODELS = {
-    "Equal class weights": MODEL_FOLDER / "mobilenetv2_equal_weights.keras",
-    "Class weighted": MODEL_FOLDER / "mobilenetv2_class_weights.keras",
-}
-
-CLASS_CODES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+CLASS_CODES = [
+    "akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"
+]
 
 CLASS_NAMES = {
-    "akiec": "Actinic keratoses and intraepithelial carcinoma",
-    "bcc": "Basal cell carcinoma",
-    "bkl": "Benign keratosis-like lesions",
+    "akiec": "Actinic Keratoses / Intraepithelial Carcinoma",
+    "bcc": "Basal Cell Carcinoma",
+    "bkl": "Benign Keratosis-like Lesions",
     "df": "Dermatofibroma",
     "mel": "Melanoma",
-    "nv": "Melanocytic nevi",
-    "vasc": "Vascular lesions",
+    "nv": "Melanocytic Nevi",
+    "vasc": "Vascular Lesions"
 }
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def find_model(filename):
+    locations = [
+        BASE_DIR / filename,
+        BASE_DIR / "models" / filename,
+        BASE_DIR / "HAM10000" / filename
+    ]
+
+    for path in locations:
+        if path.is_file():
+            return path
+
+    raise FileNotFoundError(
+        f"Missing model file: {filename}"
+    )
 
 
 @st.cache_resource
-def load_model(model_path):
+def load_models():
     import tensorflow as tf
 
-    return tf.keras.models.load_model(model_path, compile=False)
+    equal_path = find_model(
+        "mobilenetv2_equal_weights.keras"
+    )
+
+    weighted_path = find_model(
+        "mobilenetv2_class_weights.keras"
+    )
+
+    equal_model = tf.keras.models.load_model(
+        str(equal_path),
+        compile=False
+    )
+
+    weighted_model = tf.keras.models.load_model(
+        str(weighted_path),
+        compile=False
+    )
+
+    return equal_model, weighted_model
 
 
-def prepare_image(image_bytes):
-    image = Image.open(BytesIO(image_bytes))
-    image = ImageOps.exif_transpose(image).convert("RGB")
-    image = image.resize((224, 224))
-    return np.asarray(image, dtype=np.float32)[None, ...]
+def prepare_image(image):
+    image = ImageOps.exif_transpose(image)
+    image = image.convert("RGB")
+    image = image.resize(
+        (224, 224),
+        Image.Resampling.BILINEAR
+    )
+
+    array = np.asarray(image, dtype=np.float32)
+    batch = np.expand_dims(array, axis=0)
+
+    return batch
 
 
-def get_results(model, image_batch):
-    scores = model(image_batch, training=False).numpy()[0]
+def predict_image(image):
+    batch = prepare_image(image)
 
-    if len(scores) != len(CLASS_CODES):
-        raise ValueError(
-            "The model output does not match the seven trained categories."
-        )
+    model_1, model_2 = load_models()
 
-    order = np.argsort(scores)[::-1]
-    return [
-        {
-            "code": CLASS_CODES[int(index)],
-            "name": CLASS_NAMES[CLASS_CODES[int(index)]],
-            "score": float(scores[index]),
-        }
-        for index in order
-    ]
+    scores_1 = np.asarray(
+        model_1(batch, training=False)
+    )[0]
+
+    scores_2 = np.asarray(
+        model_2(batch, training=False)
+    )[0]
+
+    return scores_1, scores_2
 
 
-st.set_page_config(
-    page_title="Skin Lesion Classification Study",
-    page_icon="🔬",
-    layout="wide",
-)
+def display_prediction(title, scores):
+    st.subheader(title)
 
-st.markdown(
-    """
-    <style>
-    .stApp {
-        background: linear-gradient(
-            135deg,
-            #edf7ff 0%,
-            #f8fbff 58%,
-            #fffdf7 100%
-        );
-    }
+    if scores.shape != (7,):
+        st.error("Unexpected model output shape.")
+        return
 
-    .hero {
-        background: linear-gradient(115deg, #d9efff 0%, #ffffff 72%);
-        border: 1px solid #c7e3f3;
-        border-radius: 24px;
-        padding: 34px 38px;
-        margin: 10px 0 24px 0;
-        box-shadow: 0 12px 32px rgba(31, 83, 116, 0.10);
-    }
+    index = int(np.argmax(scores))
+    code = CLASS_CODES[index]
 
-    .eyebrow {
-        color: #a77a17;
-        font-size: 0.82rem;
-        font-weight: 800;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-    }
+    st.write("Predicted category")
+    st.info(CLASS_NAMES[code])
 
-    .hero h1 {
-        color: #173b59;
-        font-size: 2.55rem;
-        margin: 10px 0 8px 0;
-    }
-
-    .hero p {
-        color: #49677d;
-        font-size: 1.08rem;
-        margin: 0;
-        max-width: 760px;
-    }
-
-    .gold-rule {
-        height: 5px;
-        width: 84px;
-        background: #d6a83b;
-        border-radius: 8px;
-        margin: 16px 0;
-    }
-
-    div[data-testid="stMetric"] {
-        background: #ffffff;
-        border: 1px solid #d9eaf4;
-        border-left: 6px solid #d6a83b;
-        border-radius: 16px;
-        padding: 18px;
-        box-shadow: 0 7px 20px rgba(31, 83, 116, 0.06);
-    }
-
-    div[data-testid="stFileUploader"] {
-        background: #ffffff;
-        border: 1px dashed #9bc9e3;
-        border-radius: 16px;
-        padding: 12px;
-    }
-
-    div.stButton > button {
-        background: #d6a83b;
-        color: #17334a;
-        border: 0;
-        border-radius: 12px;
-        min-height: 46px;
-        font-weight: 750;
-        padding: 0.65rem 1.25rem;
-    }
-
-    div.stButton > button:hover {
-        background: #bd8e24;
-        color: #ffffff;
-        border: 0;
-    }
-
-    .muted {
-        color: #587184;
-        font-size: 0.92rem;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-with st.sidebar:
-    st.markdown("## 🔬 Study guide")
+    st.write(f"Class code: **{code}**")
     st.write(
-        "This demo compares two MobileNetV2 models trained on the HAM10000 "
-        "dermoscopic image dataset."
-    )
-    st.divider()
-
-    st.markdown("### How to use")
-    st.markdown(
-        "1. Upload a JPG or PNG image.\n"
-        "2. Choose one model or compare both.\n"
-        "3. Select **Run classification**."
-    )
-    st.divider()
-
-    st.markdown("### Categories")
-    st.caption("akiec · bcc · bkl · df · mel · nv · vasc")
-    st.divider()
-
-    st.markdown("### Important")
-    st.caption(
-        "For education and research only. This app cannot diagnose a skin "
-        "condition or guide treatment."
+        f"Model output score: **{scores[index]:.2%}**"
     )
 
-st.markdown(
-    """
-    <div class="hero">
-        <div class="eyebrow">HAM10000 · MobileNetV2 comparison</div>
-        <h1>Skin Lesion Classification Study</h1>
-        <div class="gold-rule"></div>
-        <p>
-            Explore how two trained image-classification models respond to a
-            dermoscopic image.
-        </p>
-    </div>
-    """,
-    unsafe_allow_html=True,
+    chart_data = pd.DataFrame({
+        "Category": CLASS_CODES,
+        "Score": scores.astype(float)
+    }).set_index("Category")
+
+    st.bar_chart(chart_data)
+
+
+st.sidebar.header("Project Information")
+st.sidebar.write("Dataset: HAM10000")
+st.sidebar.write("Architecture: MobileNetV2")
+st.sidebar.write("Classes: 7")
+
+st.sidebar.divider()
+st.sidebar.write(
+    "For educational use only. "
+    "This application cannot diagnose skin conditions."
 )
 
-st.warning(
-    "This is not a medical diagnostic tool. A model score is not a diagnosis "
-    "or the probability that a person has a disease."
+st.header("Upload Skin Lesion Image")
+st.write("Choose a dermoscopic JPG or PNG image.")
+
+uploaded = st.file_uploader(
+    "Select an image",
+    type=["jpg", "jpeg", "png"]
 )
 
-upload_column, preview_column = st.columns([0.95, 1.25], gap="large")
+image = None
 
-with upload_column:
-    with st.container(border=True):
-        st.markdown("### 1 · Select your image")
-        uploaded_file = st.file_uploader(
-            "Upload a dermoscopic image",
-            type=["jpg", "jpeg", "png"],
-            help="JPG or PNG, up to 10 MB.",
-        )
-
-        st.markdown("### 2 · Choose the comparison")
-        model_choice = st.radio(
-            "Models",
-            ["Both models", *MODELS.keys()],
-        )
-
-        run_button = st.button(
-            "Run classification",
-            type="primary",
-            use_container_width=True,
-        )
-
-with preview_column:
-    with st.container(border=True):
-        st.markdown("### Image preview")
-
-        if uploaded_file:
-            image_bytes = uploaded_file.getvalue()
-
-            if len(image_bytes) > 10 * 1024 * 1024:
-                st.error("Please choose an image smaller than 10 MB.")
-                st.stop()
-
-            st.image(
-                image_bytes,
-                caption="Uploaded dermoscopic image",
-                use_container_width=True,
+if uploaded is not None:
+    if uploaded.size > 10 * 1024 * 1024:
+        st.error("Please upload an image below 10 MB.")
+    else:
+        try:
+            image = Image.open(
+                io.BytesIO(uploaded.getvalue())
             )
-        else:
-            st.info("Your image preview will appear here after upload.")
-            st.markdown(
-                '<p class="muted">The image is resized to 224 × 224 pixels '
-                "for the model.</p>",
-                unsafe_allow_html=True,
-            )
+            image.load()
+            image = ImageOps.exif_transpose(image)
+            image = image.convert("RGB")
+        except Exception:
+            st.error("Could not read this image.")
+            image = None
 
-if uploaded_file and run_button:
-    try:
-        image_batch = prepare_image(uploaded_file.getvalue())
+if image is not None:
+    st.image(
+        image,
+        caption="Uploaded image",
+        width=300
+    )
 
-        if model_choice == "Both models":
-            selected_models = list(MODELS.items())
-        else:
-            selected_models = [(model_choice, MODELS[model_choice])]
+    if st.button("Classify Image", type="primary"):
+        try:
+            with st.spinner("Loading models and predicting..."):
+                scores_1, scores_2 = predict_image(image)
 
-        st.markdown("---")
-        st.markdown("## Model results")
-        st.caption(
-            "The scores show each model's output for the listed categories."
-        )
+            st.divider()
+            st.header("Model Results")
 
-        result_columns = st.columns(len(selected_models), gap="large")
+            col1, col2 = st.columns(2)
 
-        for column, (model_name, model_path) in zip(
-            result_columns, selected_models
-        ):
-            if not model_path.is_file():
-                column.error(
-                    f"Missing {model_path.name}. Check the GitHub `models` folder."
+            with col1:
+                display_prediction(
+                    "Model 1 - Equal Weights",
+                    scores_1
                 )
-                continue
 
-            with st.spinner(f"Running {model_name.lower()} model…"):
-                model = load_model(str(model_path))
-                results = get_results(model, image_batch)
+            with col2:
+                display_prediction(
+                    "Model 2 - Class Weights",
+                    scores_2
+                )
 
-            with column:
-                with st.container(border=True):
-                    st.markdown(f"### {model_name}")
-                    st.metric(
-                        "Top model category",
-                        results[0]["name"],
-                        f"{results[0]['score']:.1%} model score",
-                    )
+        except Exception as e:
+            st.error("Model processing failed.")
+            st.exception(e)
 
-                    st.markdown("#### Top three outputs")
-                    for result in results[:3]:
-                        st.write(
-                            f"**{result['name']}** · {result['score']:.1%}"
-                        )
-                        st.progress(result["score"])
+st.divider()
 
-    except Exception as error:
-        st.error(f"Could not process the image: {error}")
-
-st.markdown("---")
 st.caption(
-    "Educational project using HAM10000. Do not use these results to make "
-    "health decisions; speak with a qualified clinician about concerns."
+    "Educational project using HAM10000. "
+    "Model scores are not a medical diagnosis."
 )
